@@ -1,3 +1,4 @@
+
 import axios from "axios";
 
 const api = axios.create({
@@ -5,11 +6,15 @@ const api = axios.create({
         process.env.NEXT_PUBLIC_API_BASE_URL ||
         "http://127.0.0.1:8000/api",
 
+
     withCredentials: true,
+
+
     withXSRFToken: true,
 
     xsrfCookieName: "csrftoken",
     xsrfHeaderName: "X-CSRFToken",
+
 });
 
 export default api;
