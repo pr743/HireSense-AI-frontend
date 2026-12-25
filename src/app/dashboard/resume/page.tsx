@@ -64,7 +64,9 @@ interface ApiList<T> {
     results?: T[];
 }
 
-function getListData<T>(data: T[] | ApiList<T> | null | undefined): T[] {
+function getListData<T>(
+    data: T[] | ApiList<T> | null | undefined
+): T[] {
     if (Array.isArray(data)) {
         return data;
     }
@@ -78,7 +80,9 @@ function getListData<T>(data: T[] | ApiList<T> | null | undefined): T[] {
 
 function getApiError(error: unknown): string {
     if (!axios.isAxiosError(error)) {
-        return "Something went wrong. Please try again.";
+        return error instanceof Error
+            ? error.message
+            : "Something went wrong. Please try again.";
     }
 
     const status = error.response?.status;
@@ -89,7 +93,7 @@ function getApiError(error: unknown): string {
     }
 
     if (status === 403) {
-        return "You do not have permission to perform this action.";
+        return "You do not have permission to perform this action. Please refresh the page and try again.";
     }
 
     if (status === 413) {
@@ -139,6 +143,20 @@ function getApiError(error: unknown): string {
     return error.message || "Something went wrong. Please try again.";
 }
 
+async function getCsrfToken(): Promise<string> {
+    const response = await api.get<{ csrfToken: string }>(
+        "/accounts/login/"
+    );
+
+    if (!response.data?.csrfToken) {
+        throw new Error(
+            "Unable to obtain CSRF token. Please refresh the page."
+        );
+    }
+
+    return response.data.csrfToken;
+}
+
 export default function ResumePage() {
     const router = useRouter();
 
@@ -158,7 +176,10 @@ export default function ResumePage() {
 
     const handleApiError = useCallback(
         (err: unknown) => {
-            if (axios.isAxiosError(err) && err.response?.status === 401) {
+            if (
+                axios.isAxiosError(err) &&
+                err.response?.status === 401
+            ) {
                 router.replace("/login");
                 return;
             }
@@ -189,7 +210,9 @@ export default function ResumePage() {
         void fetchResumes();
     }, [fetchResumes]);
 
-    const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const handleFileChange = (
+        event: ChangeEvent<HTMLInputElement>
+    ) => {
         const selected = event.target.files?.[0];
 
         setError("");
@@ -202,7 +225,10 @@ export default function ResumePage() {
             return;
         }
 
-        const extension = selected.name.split(".").pop()?.toLowerCase();
+        const extension = selected.name
+            .split(".")
+            .pop()
+            ?.toLowerCase();
 
         if (!["pdf", "docx"].includes(extension || "")) {
             setError("Only PDF and DOCX files are allowed.");
@@ -244,10 +270,15 @@ export default function ResumePage() {
             const formData = new FormData();
             formData.append("file", file);
 
+            const csrfToken = await getCsrfToken();
+
             const response = await api.post<Resume>(
                 "/resumes/",
                 formData,
                 {
+                    headers: {
+                        "X-CSRFToken": csrfToken,
+                    },
                     onUploadProgress: (event) => {
                         if (event.total) {
                             setUploadProgress(
@@ -296,10 +327,17 @@ export default function ResumePage() {
         setAnalysis(null);
 
         try {
+            const csrfToken = await getCsrfToken();
+
             const response = await api.post<Analysis>(
                 "/analysis/",
                 {
                     resume: resumeId,
+                },
+                {
+                    headers: {
+                        "X-CSRFToken": csrfToken,
+                    },
                 }
             );
 
@@ -307,7 +345,9 @@ export default function ResumePage() {
             setAnalysis(result);
 
             if (result.status === "COMPLETED") {
-                setSuccess("Resume analysis completed successfully.");
+                setSuccess(
+                    "Resume analysis completed successfully."
+                );
             } else if (result.status === "FAILED") {
                 setError(
                     result.error_message ||
@@ -345,7 +385,13 @@ export default function ResumePage() {
         setSuccess("");
 
         try {
-            await api.delete(`/resumes/${id}/`);
+            const csrfToken = await getCsrfToken();
+
+            await api.delete(`/resumes/${id}/`, {
+                headers: {
+                    "X-CSRFToken": csrfToken,
+                },
+            });
 
             setExistingResumes((previous) =>
                 previous.filter((resume) => resume.id !== id)
@@ -365,6 +411,7 @@ export default function ResumePage() {
     };
 
     const score = Number(analysis?.quality_score);
+
     const safeScore = Number.isFinite(score)
         ? Math.max(0, Math.min(100, score))
         : 0;

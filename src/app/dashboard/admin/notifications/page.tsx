@@ -106,7 +106,9 @@ const formatDate = (value: string) => {
 
 const getApiError = (error: unknown, fallback: string): string => {
     if (!axios.isAxiosError(error)) {
-        return "An unexpected error occurred.";
+        return error instanceof Error
+            ? error.message
+            : "An unexpected error occurred.";
     }
 
     const data = error.response?.data;
@@ -137,6 +139,20 @@ const getApiError = (error: unknown, fallback: string): string => {
 
     return fallback;
 };
+
+async function getCsrfToken(): Promise<string> {
+    const response = await api.get<{ csrfToken: string }>(
+        "/accounts/login/"
+    );
+
+    if (!response.data?.csrfToken) {
+        throw new Error(
+            "Unable to obtain CSRF token. Please refresh the page."
+        );
+    }
+
+    return response.data.csrfToken;
+}
 
 export default function AdminNotificationsPage() {
     const [notifications, setNotifications] = useState<AdminNotification[]>([]);
@@ -233,12 +249,19 @@ export default function AdminNotificationsPage() {
             setError("");
             setSuccess("");
 
+            const csrfToken = await getCsrfToken();
+
             const response = await api.post(
                 "/notifications/admin/send/",
                 {
                     recipient_id: Number(sendForm.recipient_id),
                     title: sendForm.title.trim(),
                     message: sendForm.message.trim(),
+                },
+                {
+                    headers: {
+                        "X-CSRFToken": csrfToken,
+                    },
                 }
             );
 
@@ -268,12 +291,19 @@ export default function AdminNotificationsPage() {
             setError("");
             setSuccess("");
 
+            const csrfToken = await getCsrfToken();
+
             const response = await api.post(
                 "/notifications/admin/broadcast/",
                 {
                     title: broadcastForm.title.trim(),
                     message: broadcastForm.message.trim(),
                     recipient_role: broadcastForm.recipient_role,
+                },
+                {
+                    headers: {
+                        "X-CSRFToken": csrfToken,
+                    },
                 }
             );
 
@@ -443,8 +473,8 @@ export default function AdminNotificationsPage() {
                                 setSuccess("");
                             }}
                             className={`flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition ${activeTab === "send"
-                                    ? "bg-violet-600 text-white shadow-sm"
-                                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                                ? "bg-violet-600 text-white shadow-sm"
+                                : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                                 }`}
                         >
                             <Send size={16} />
@@ -459,8 +489,8 @@ export default function AdminNotificationsPage() {
                                 setSuccess("");
                             }}
                             className={`flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition ${activeTab === "broadcast"
-                                    ? "bg-violet-600 text-white shadow-sm"
-                                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                                ? "bg-violet-600 text-white shadow-sm"
+                                : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                                 }`}
                         >
                             <Megaphone size={16} />
@@ -780,8 +810,8 @@ export default function AdminNotificationsPage() {
                                 <div className="flex items-start gap-3">
                                     <div
                                         className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${notification.is_read
-                                                ? "bg-slate-100 text-slate-500"
-                                                : "bg-violet-100 text-violet-700"
+                                            ? "bg-slate-100 text-slate-500"
+                                            : "bg-violet-100 text-violet-700"
                                             }`}
                                     >
                                         <Bell size={18} />
@@ -803,8 +833,8 @@ export default function AdminNotificationsPage() {
 
                                                     <span
                                                         className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${notification.is_read
-                                                                ? "bg-slate-100 text-slate-600"
-                                                                : "bg-orange-100 text-orange-700"
+                                                            ? "bg-slate-100 text-slate-600"
+                                                            : "bg-orange-100 text-orange-700"
                                                             }`}
                                                     >
                                                         {notification.is_read ? "Read" : "Unread"}

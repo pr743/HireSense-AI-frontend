@@ -89,8 +89,26 @@ const getApiError = (err: unknown): string => {
         }
     }
 
-    return error.message || "An unexpected error occurred. Please try again.";
+    if (err instanceof Error && err.message) {
+        return err.message;
+    }
+
+    return "An unexpected error occurred. Please try again.";
 };
+
+async function getCsrfToken(): Promise<string> {
+    const response = await api.get<{ csrfToken: string }>(
+        "/accounts/login/"
+    );
+
+    if (!response.data?.csrfToken) {
+        throw new Error(
+            "Unable to obtain CSRF token. Please refresh the page."
+        );
+    }
+
+    return response.data.csrfToken;
+}
 
 export default function NotificationsPage() {
     const router = useRouter();
@@ -153,7 +171,17 @@ export default function NotificationsPage() {
         setSuccessMessage("");
 
         try {
-            await api.patch(`/notifications/${id}/mark-read/`);
+            const csrfToken = await getCsrfToken();
+
+            await api.patch(
+                `/notifications/${id}/mark-read/`,
+                {},
+                {
+                    headers: {
+                        "X-CSRFToken": csrfToken,
+                    },
+                }
+            );
 
             setNotifications((previous) =>
                 previous.map((notification) =>
@@ -182,7 +210,17 @@ export default function NotificationsPage() {
         setSuccessMessage("");
 
         try {
-            await api.patch("/notifications/mark-all-read/");
+            const csrfToken = await getCsrfToken();
+
+            await api.patch(
+                "/notifications/mark-all-read/",
+                {},
+                {
+                    headers: {
+                        "X-CSRFToken": csrfToken,
+                    },
+                }
+            );
 
             setNotifications((previous) =>
                 previous.map((notification) => ({

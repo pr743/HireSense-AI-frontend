@@ -104,9 +104,11 @@ function getApiError(error: unknown, fallback: string): string {
             }
 
             if (Array.isArray(value)) {
-                return value.map((item) =>
-                    typeof item === "string" ? `${field}: ${item}` : ""
-                ).filter(Boolean);
+                return value
+                    .map((item) =>
+                        typeof item === "string" ? `${field}: ${item}` : ""
+                    )
+                    .filter(Boolean);
             }
 
             return [];
@@ -130,6 +132,22 @@ function normalizeJobs(data: Job[] | JobListResponse): Job[] {
     }
 
     return [];
+}
+
+async function getCsrfToken(): Promise<string> {
+    const response = await api.get<{ csrfToken: string }>(
+        "/accounts/login/"
+    );
+
+    const csrfToken = response.data?.csrfToken;
+
+    if (!csrfToken) {
+        throw new Error(
+            "Unable to obtain CSRF token. Please refresh the page and try again."
+        );
+    }
+
+    return csrfToken;
 }
 
 export default function RecruiterJobsPage() {
@@ -203,7 +221,13 @@ export default function RecruiterJobsPage() {
             setError("");
             setSuccess("");
 
-            await api.delete(`/jobs/${job.id}/`);
+            const csrfToken = await getCsrfToken();
+
+            await api.delete(`/jobs/${job.id}/`, {
+                headers: {
+                    "X-CSRFToken": csrfToken,
+                },
+            });
 
             setJobs((previous) =>
                 previous.filter((item) => item.id !== job.id)
@@ -236,9 +260,19 @@ export default function RecruiterJobsPage() {
             setError("");
             setSuccess("");
 
-            await api.patch(`/jobs/${job.id}/`, {
-                status: "CLOSED",
-            });
+            const csrfToken = await getCsrfToken();
+
+            await api.patch(
+                `/jobs/${job.id}/`,
+                {
+                    status: "CLOSED",
+                },
+                {
+                    headers: {
+                        "X-CSRFToken": csrfToken,
+                    },
+                }
+            );
 
             setJobs((previous) =>
                 previous.map((item) =>

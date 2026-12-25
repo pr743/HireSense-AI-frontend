@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
@@ -91,6 +90,22 @@ const getApiError = (err: unknown): string => {
     return error.message || "An unexpected error occurred. Please try again.";
 };
 
+async function getCsrfToken(): Promise<string> {
+    const response = await api.get<{ csrfToken: string }>(
+        "/accounts/login/"
+    );
+
+    const csrfToken = response.data?.csrfToken;
+
+    if (!csrfToken) {
+        throw new Error(
+            "Unable to obtain CSRF token. Please refresh the page."
+        );
+    }
+
+    return csrfToken;
+}
+
 export default function ApplicationsPage() {
     const [applications, setApplications] = useState<Application[]>([]);
     const [loading, setLoading] = useState(true);
@@ -164,8 +179,16 @@ export default function ApplicationsPage() {
             setActionError("");
             setActionSuccess("");
 
+            const csrfToken = await getCsrfToken();
+
             await api.patch(
-                `/applications/${applicationId}/withdraw/`
+                `/applications/${applicationId}/withdraw/`,
+                {},
+                {
+                    headers: {
+                        "X-CSRFToken": csrfToken,
+                    },
+                }
             );
 
             setApplications((previous) =>
@@ -176,7 +199,9 @@ export default function ApplicationsPage() {
                 )
             );
 
-            setActionSuccess("Your application has been withdrawn successfully.");
+            setActionSuccess(
+                "Your application has been withdrawn successfully."
+            );
 
             await fetchApplications(false);
         } catch (err: unknown) {

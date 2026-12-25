@@ -1,6 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+    useCallback,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+} from "react";
 import api from "@/app/lib/api";
 import {
     FileText,
@@ -69,6 +75,10 @@ interface CompletedAssessment {
     status: string;
 }
 
+interface CsrfResponse {
+    csrfToken: string;
+}
+
 const ALLOWED_STATUSES = [
     "UNDER_REVIEW",
     "SHORTLISTED",
@@ -76,6 +86,11 @@ const ALLOWED_STATUSES = [
     "SELECTED",
     "REJECTED",
 ];
+
+const getResults = <T,>(data: T[] | { results?: T[] }): T[] => {
+    if (Array.isArray(data)) return data;
+    return data?.results || [];
+};
 
 export default function RecruiterApplicationsPage() {
     const [applications, setApplications] = useState<Application[]>([]);
@@ -90,7 +105,9 @@ export default function RecruiterApplicationsPage() {
     const [search, setSearch] = useState("");
 
     const [savingId, setSavingId] = useState<number | null>(null);
-    const [downloadingResumeId, setDownloadingResumeId] = useState<number | null>(null);
+    const [downloadingResumeId, setDownloadingResumeId] =
+        useState<number | null>(null);
+
     const [updateMessage, setUpdateMessage] = useState("");
 
     const [selectedApplication, setSelectedApplication] =
@@ -104,47 +121,60 @@ export default function RecruiterApplicationsPage() {
     const [assessmentMessage, setAssessmentMessage] = useState("");
     const [assessmentError, setAssessmentError] = useState("");
 
-    const assignmentLock = useRef(false);
-
     const [assignedAssessments, setAssignedAssessments] = useState<
         Record<number, AssessmentResponse>
     >({});
 
+    const assignmentLock = useRef(false);
+    const requestSequence = useRef(0);
+    const mounted = useRef(false);
+
+    const getCsrfToken = async (): Promise<string> => {
+        const response = await api.get<CsrfResponse>("/accounts/login/");
+
+        if (!response.data?.csrfToken) {
+            throw new Error("Unable to retrieve the security token. Please refresh the page and try again.");
+        }
+
+        return response.data.csrfToken;
+    };
+
     const loadApplications = useCallback(async () => {
+        const requestId = ++requestSequence.current;
+
         try {
             setLoading(true);
             setError("");
 
             const [applicationResponse, jobResponse] = await Promise.all([
-                api.get<Application[]>("/applications/recruiter/"),
-                api.get<Job[]>("/jobs/"),
+                api.get<Application[] | { results?: Application[] }>(
+                    "/applications/recruiter/"
+                ),
+                api.get<Job[] | { results?: Job[] }>("/jobs/"),
             ]);
 
-            const applicationData = applicationResponse.data;
+            if (!mounted.current || requestId !== requestSequence.current) {
+                return;
+            }
 
-            const applicationList = Array.isArray(applicationData)
-                ? applicationData
-                : (applicationData as { results?: Application[] })?.results || [];
-
-            const jobData = jobResponse.data;
+            const applicationList = getResults(applicationResponse.data);
+            const jobList = getResults(jobResponse.data);
 
             setApplications(applicationList);
-            setJobs(
-                Array.isArray(jobData)
-                    ? jobData
-                    : (jobData as unknown as { results?: Job[] })?.results || []
-            );
+            setJobs(jobList);
 
             const assessmentResponses = await Promise.all(
                 applicationList.map(async (application) => {
                     try {
-                        const response = await api.get<CompletedAssessment[]>(
+                        const response = await api.get<
+                            CompletedAssessment[] | { results?: CompletedAssessment[] }
+                        >(
                             `/skill-assessments/recruiter/application/${application.id}/`
                         );
 
                         return {
                             applicationId: application.id,
-                            assessments: response.data || [],
+                            assessments: getResults(response.data),
                         };
                     } catch {
                         return {
@@ -155,6 +185,10 @@ export default function RecruiterApplicationsPage() {
                 })
             );
 
+            if (!mounted.current || requestId !== requestSequence.current) {
+                return;
+            }
+
             const assessmentMap: Record<number, CompletedAssessment[]> = {};
 
             assessmentResponses.forEach((item) => {
@@ -163,6 +197,10 @@ export default function RecruiterApplicationsPage() {
 
             setCompletedAssessments(assessmentMap);
         } catch (err: unknown) {
+            if (!mounted.current || requestId !== requestSequence.current) {
+                return;
+            }
+
             const apiError = err as {
                 response?: { data?: { detail?: string } };
                 message?: string;
@@ -174,13 +212,22 @@ export default function RecruiterApplicationsPage() {
                 "Unable to load applications or jobs."
             );
         } finally {
-            setLoading(false);
+            if (mounted.current && requestId === requestSequence.current) {
+                setLoading(false);
+            }
         }
     }, []);
 
     useEffect(() => {
+        mounted.current = true;
+
         // eslint-disable-next-line react-hooks/set-state-in-effect
         loadApplications();
+
+        return () => {
+            mounted.current = false;
+            requestSequence.current += 1;
+        };
     }, [loadApplications]);
 
     const downloadResume = async (application: Application) => {
@@ -213,7 +260,9 @@ export default function RecruiterApplicationsPage() {
             link.click();
             link.remove();
 
-            window.URL.revokeObjectURL(downloadUrl);
+            window.setTimeout(() => {
+                window.URL.revokeObjectURL(downloadUrl);
+            }, 1000);
         } catch {
             setError(
                 `Unable to download the resume for application #${application.id}. The file may be unavailable or you may not have permission to access it.`
@@ -227,14 +276,23 @@ export default function RecruiterApplicationsPage() {
         applicationId: number,
         newStatus: string
     ) => {
+        if (!ALLOWED_STATUSES.includes(newStatus)) return;
+
         try {
             setSavingId(applicationId);
             setError("");
             setUpdateMessage("");
 
+            const csrfToken = await getCsrfToken();
+
             const response = await api.patch(
                 `/applications/recruiter/${applicationId}/status/`,
-                { status: newStatus }
+                { status: newStatus },
+                {
+                    headers: {
+                        "X-CSRFToken": csrfToken,
+                    },
+                }
             );
 
             const updatedApplication: Application =
@@ -279,7 +337,9 @@ export default function RecruiterApplicationsPage() {
         if (!job?.required_skills) return [];
 
         if (Array.isArray(job.required_skills)) {
-            return job.required_skills;
+            return job.required_skills
+                .map((skill) => String(skill).trim())
+                .filter(Boolean);
         }
 
         return job.required_skills
@@ -314,6 +374,8 @@ export default function RecruiterApplicationsPage() {
             setAssessmentError("");
             setAssessmentMessage("");
 
+            const csrfToken = await getCsrfToken();
+
             const response = await api.post<AssessmentResponse>(
                 "/skill-assessments/create/",
                 {
@@ -321,6 +383,11 @@ export default function RecruiterApplicationsPage() {
                     skill_name: selectedSkill,
                     difficulty,
                     question_count: questionCount,
+                },
+                {
+                    headers: {
+                        "X-CSRFToken": csrfToken,
+                    },
                 }
             );
 

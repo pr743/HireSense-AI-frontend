@@ -46,7 +46,20 @@ interface AssessmentListResponse {
 
 function getApiErrorMessage(error: unknown, fallback: string): string {
     if (axios.isAxiosError(error)) {
+        const status = error.response?.status;
         const data = error.response?.data;
+
+        if (status === 401) {
+            return "Your session has expired. Please log in again.";
+        }
+
+        if (status === 403) {
+            return "Your request could not be verified. Refresh the page and try again.";
+        }
+
+        if (status && status >= 500) {
+            return "A server error occurred. Please try again later.";
+        }
 
         if (typeof data === "string") {
             return data;
@@ -85,6 +98,10 @@ function getApiErrorMessage(error: unknown, fallback: string): string {
         }
     }
 
+    if (error instanceof Error) {
+        return error.message;
+    }
+
     return fallback;
 }
 
@@ -102,6 +119,20 @@ function getAssessmentArray(data: unknown): SkillAssessment[] {
     }
 
     return [];
+}
+
+async function getCsrfToken(): Promise<string> {
+    const response = await api.get<{ csrfToken: string }>(
+        "/accounts/login/"
+    );
+
+    if (!response.data?.csrfToken) {
+        throw new Error(
+            "Unable to obtain CSRF token. Please refresh the page."
+        );
+    }
+
+    return response.data.csrfToken;
 }
 
 export default function SkillAssessmentsPage() {
@@ -143,6 +174,14 @@ export default function SkillAssessmentsPage() {
                 return;
             }
 
+            if (
+                axios.isAxiosError(err) &&
+                err.response?.status === 401
+            ) {
+                router.replace("/login");
+                return;
+            }
+
             setError(
                 getApiErrorMessage(
                     err,
@@ -157,7 +196,7 @@ export default function SkillAssessmentsPage() {
                 setLoading(false);
             }
         }
-    }, []);
+    }, [router]);
 
     useEffect(() => {
         mountedRef.current = true;
@@ -181,9 +220,16 @@ export default function SkillAssessmentsPage() {
             setStartingId(assessmentId);
             setError("");
 
+            const csrfToken = await getCsrfToken();
 
             await api.post(
-                `/skill-assessments/${assessmentId}/start/`
+                `/skill-assessments/${assessmentId}/start/`,
+                {},
+                {
+                    headers: {
+                        "X-CSRFToken": csrfToken,
+                    },
+                }
             );
 
             if (!mountedRef.current) {
@@ -195,6 +241,14 @@ export default function SkillAssessmentsPage() {
             );
         } catch (err: unknown) {
             if (!mountedRef.current) {
+                return;
+            }
+
+            if (
+                axios.isAxiosError(err) &&
+                err.response?.status === 401
+            ) {
+                router.replace("/login");
                 return;
             }
 
@@ -269,7 +323,6 @@ export default function SkillAssessmentsPage() {
 
     return (
         <div className={`${displayFont.variable} space-y-6 pb-6`}>
-
             <section className="relative overflow-hidden rounded-[26px] bg-[#17172b] p-6 text-white shadow-sm sm:p-8">
                 <div className="absolute -right-16 -top-20 h-64 w-64 rounded-full bg-violet-500/20 blur-3xl" />
                 <div className="absolute -bottom-24 left-1/3 h-48 w-48 rounded-full bg-[#d4f56a]/10 blur-3xl" />

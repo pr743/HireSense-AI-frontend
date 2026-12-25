@@ -210,6 +210,17 @@ export default function CreateJobPage() {
         try {
             setLoading(true);
 
+            // Obtain a fresh CSRF token from Django.
+            const csrfResponse = await api.get<{ csrfToken: string }>(
+                "/accounts/login/"
+            );
+
+            const csrfToken = csrfResponse.data?.csrfToken;
+
+            if (!csrfToken) {
+                throw new Error("Unable to obtain CSRF token. Please refresh and try again.");
+            }
+
             const payload = {
                 ...form,
                 salary_min: minimumSalary,
@@ -218,7 +229,12 @@ export default function CreateJobPage() {
                 optional_skills: optionalSkills,
             };
 
-            await api.post("/jobs/", payload);
+            // Submit the job with the CSRF token.
+            await api.post("/jobs/", payload, {
+                headers: {
+                    "X-CSRFToken": csrfToken,
+                },
+            });
 
             router.push("/dashboard/recruiter/jobs");
             router.refresh();

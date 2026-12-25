@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-unused-vars */
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
@@ -150,8 +149,6 @@ function getApiErrorMessage(error: unknown): string {
 
 function formatDateForInput(date: string): string {
     if (!date) return "";
-
-
     return date.slice(0, 10);
 }
 
@@ -161,6 +158,7 @@ export default function EditJobPage() {
     const jobId = String(params.id);
 
     const [form, setForm] = useState<JobForm>(emptyForm);
+    const [originalDeadline, setOriginalDeadline] = useState("");
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState("");
@@ -181,6 +179,12 @@ export default function EditJobPage() {
             const response = await api.get<Job>(`/jobs/${jobId}/`);
             const job = response.data;
 
+            const deadline = formatDateForInput(
+                job.application_deadline ?? ""
+            );
+
+            setOriginalDeadline(deadline);
+
             setForm({
                 title: job.title ?? "",
                 company_name: job.company_name ?? "",
@@ -198,16 +202,16 @@ export default function EditJobPage() {
                     ? job.optional_skills.join(", ")
                     : "",
                 salary_min:
-                    job.salary_min !== null && job.salary_min !== undefined
+                    job.salary_min !== null &&
+                        job.salary_min !== undefined
                         ? String(job.salary_min)
                         : "",
                 salary_max:
-                    job.salary_max !== null && job.salary_max !== undefined
+                    job.salary_max !== null &&
+                        job.salary_max !== undefined
                         ? String(job.salary_max)
                         : "",
-                application_deadline: formatDateForInput(
-                    job.application_deadline ?? ""
-                ),
+                application_deadline: deadline,
                 status: job.status ?? "DRAFT",
             });
         } catch (err: unknown) {
@@ -218,67 +222,9 @@ export default function EditJobPage() {
     }, [jobId]);
 
     useEffect(() => {
-        let cancelled = false;
-
-        const fetchJob = async () => {
-            try {
-                setLoading(true);
-                setError("");
-
-                const response = await api.get<Job>(`/jobs/${jobId}/`);
-
-                if (cancelled) return;
-
-                const job = response.data;
-
-                setForm({
-                    title: job.title ?? "",
-                    company_name: job.company_name ?? "",
-                    location: job.location ?? "",
-                    description: job.description ?? "",
-                    responsibilities: job.responsibilities ?? "",
-                    requirements: job.requirements ?? "",
-                    qualifications: job.qualifications ?? "",
-                    job_type: job.job_type ?? "INTERNSHIP",
-                    experience_level: job.experience_level ?? "ENTRY",
-                    required_skills: Array.isArray(job.required_skills)
-                        ? job.required_skills.join(", ")
-                        : "",
-                    optional_skills: Array.isArray(job.optional_skills)
-                        ? job.optional_skills.join(", ")
-                        : "",
-                    salary_min:
-                        job.salary_min !== null &&
-                            job.salary_min !== undefined
-                            ? String(job.salary_min)
-                            : "",
-                    salary_max:
-                        job.salary_max !== null &&
-                            job.salary_max !== undefined
-                            ? String(job.salary_max)
-                            : "",
-                    application_deadline: formatDateForInput(
-                        job.application_deadline ?? ""
-                    ),
-                    status: job.status ?? "DRAFT",
-                });
-            } catch (err: unknown) {
-                if (!cancelled) {
-                    setError(getApiErrorMessage(err));
-                }
-            } finally {
-                if (!cancelled) {
-                    setLoading(false);
-                }
-            }
-        };
-
-        fetchJob();
-
-        return () => {
-            cancelled = true;
-        };
-    }, [jobId]);
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        loadJob();
+    }, [loadJob]);
 
     const handleSubmit = async (
         event: React.FormEvent<HTMLFormElement>
@@ -326,14 +272,6 @@ export default function EditJobPage() {
             return;
         }
 
-
-        const originalDeadline = await api
-            .get<Job>(`/jobs/${jobId}/`)
-            .then((response) =>
-                formatDateForInput(response.data.application_deadline ?? "")
-            )
-            .catch(() => "");
-
         if (
             form.application_deadline < getTodayLocalDate() &&
             form.application_deadline !== originalDeadline
@@ -360,6 +298,19 @@ export default function EditJobPage() {
         try {
             setSaving(true);
 
+            // Get a fresh CSRF token from Django.
+            const csrfResponse = await api.get<{ csrfToken: string }>(
+                "/accounts/login/"
+            );
+
+            const csrfToken = csrfResponse.data?.csrfToken;
+
+            if (!csrfToken) {
+                throw new Error(
+                    "Unable to obtain CSRF token. Please refresh and try again."
+                );
+            }
+
             const payload = {
                 ...form,
                 salary_min: minimumSalary,
@@ -368,7 +319,12 @@ export default function EditJobPage() {
                 optional_skills: optionalSkills,
             };
 
-            await api.patch(`/jobs/${jobId}/`, payload);
+            // Update the job with the CSRF token.
+            await api.patch(`/jobs/${jobId}/`, payload, {
+                headers: {
+                    "X-CSRFToken": csrfToken,
+                },
+            });
 
             setSuccess("Job updated successfully.");
 
@@ -438,7 +394,9 @@ export default function EditJobPage() {
 
                 <button
                     type="button"
-                    onClick={() => router.push("/dashboard/recruiter/jobs")}
+                    onClick={() =>
+                        router.push("/dashboard/recruiter/jobs")
+                    }
                     className="inline-flex items-center gap-2 rounded-xl bg-violet-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-violet-700"
                 >
                     <ArrowLeft size={16} />
@@ -455,7 +413,9 @@ export default function EditJobPage() {
             <div className="space-y-5">
                 <button
                     type="button"
-                    onClick={() => router.push("/dashboard/recruiter/jobs")}
+                    onClick={() =>
+                        router.push("/dashboard/recruiter/jobs")
+                    }
                     className="inline-flex items-center gap-2 text-sm font-semibold text-gray-500 transition hover:text-violet-700"
                 >
                     <ArrowLeft size={17} />

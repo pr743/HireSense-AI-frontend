@@ -1,5 +1,4 @@
 "use client";
-
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -74,7 +73,21 @@ const getApiError = (err: unknown): string => {
     }
 
     return error.message || "An unexpected error occurred. Please try again.";
-};
+}
+
+async function getCsrfToken(): Promise<string> {
+    const response = await api.get<{ csrfToken: string }>(
+        "/accounts/login/"
+    );
+
+    if (!response.data?.csrfToken) {
+        throw new Error(
+            "Unable to obtain CSRF token. Please refresh the page."
+        );
+    }
+
+    return response.data.csrfToken;
+}
 
 export default function ProfilePage() {
     const router = useRouter();
@@ -140,12 +153,19 @@ export default function ProfilePage() {
         setSaving(true);
 
         try {
+            const csrfToken = await getCsrfToken();
+
             const response = await api.patch<UserProfile>(
                 "/accounts/profile/",
                 {
                     first_name: firstName.trim(),
                     last_name: lastName.trim(),
                     email: email.trim(),
+                },
+                {
+                    headers: {
+                        "X-CSRFToken": csrfToken,
+                    },
                 }
             );
 

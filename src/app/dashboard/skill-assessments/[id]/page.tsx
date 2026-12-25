@@ -56,7 +56,20 @@ interface AssessmentResult {
 
 function getApiErrorMessage(error: unknown, fallback: string): string {
     if (axios.isAxiosError(error)) {
+        const status = error.response?.status;
         const data = error.response?.data;
+
+        if (status === 401) {
+            return "Your session has expired. Please log in again.";
+        }
+
+        if (status === 403) {
+            return "Your request could not be verified. Please refresh the page and try again.";
+        }
+
+        if (status && status >= 500) {
+            return "A server error occurred. Please try again later.";
+        }
 
         if (typeof data === "string") {
             return data;
@@ -95,7 +108,25 @@ function getApiErrorMessage(error: unknown, fallback: string): string {
         }
     }
 
+    if (error instanceof Error) {
+        return error.message;
+    }
+
     return fallback;
+}
+
+async function getCsrfToken(): Promise<string> {
+    const response = await api.get<{ csrfToken: string }>(
+        "/accounts/login/"
+    );
+
+    if (!response.data?.csrfToken) {
+        throw new Error(
+            "Unable to obtain CSRF token. Please refresh the page."
+        );
+    }
+
+    return response.data.csrfToken;
 }
 
 export default function SkillAssessmentPage() {
@@ -121,9 +152,16 @@ export default function SkillAssessmentPage() {
             setLoading(true);
             setError("");
 
+            const csrfToken = await getCsrfToken();
 
             const response = await api.post(
-                `/skill-assessments/${assessmentId}/start/`
+                `/skill-assessments/${assessmentId}/start/`,
+                {},
+                {
+                    headers: {
+                        "X-CSRFToken": csrfToken,
+                    },
+                }
             );
 
             if (!mountedRef.current) return;
@@ -157,6 +195,14 @@ export default function SkillAssessmentPage() {
         } catch (err: unknown) {
             if (!mountedRef.current) return;
 
+            if (
+                axios.isAxiosError(err) &&
+                err.response?.status === 401
+            ) {
+                router.replace("/login");
+                return;
+            }
+
             setError(
                 getApiErrorMessage(
                     err,
@@ -170,7 +216,7 @@ export default function SkillAssessmentPage() {
                 setLoading(false);
             }
         }
-    }, [assessmentId]);
+    }, [assessmentId, router]);
 
     const loadResult = useCallback(async () => {
         if (resultRequestRef.current || !mountedRef.current) {
@@ -191,16 +237,24 @@ export default function SkillAssessmentPage() {
         } catch (err: unknown) {
             if (!mountedRef.current) return;
 
-            const message = getApiErrorMessage(
-                err,
-                "Unable to load assessment result."
-            );
+            if (
+                axios.isAxiosError(err) &&
+                err.response?.status === 401
+            ) {
+                router.replace("/login");
+                return;
+            }
 
-            setError(message);
+            setError(
+                getApiErrorMessage(
+                    err,
+                    "Unable to load assessment result."
+                )
+            );
         } finally {
             resultRequestRef.current = false;
         }
-    }, [assessmentId]);
+    }, [assessmentId, router]);
 
     useEffect(() => {
         mountedRef.current = true;
@@ -223,7 +277,7 @@ export default function SkillAssessmentPage() {
         }, 1000);
 
         return () => window.clearInterval(timer);
-    }, [assessment, remainingSeconds, result]);
+    }, [assessment, result, remainingSeconds > 0]);
 
     useEffect(() => {
         if (
@@ -258,11 +312,18 @@ export default function SkillAssessmentPage() {
             setSubmitting(true);
             setError("");
 
+            const csrfToken = await getCsrfToken();
+
             const response = await api.post(
                 `/skill-assessments/${assessmentId}/submit-answer/`,
                 {
                     question_id: question.id,
                     answer_text: answer,
+                },
+                {
+                    headers: {
+                        "X-CSRFToken": csrfToken,
+                    },
                 }
             );
 
@@ -298,13 +359,20 @@ export default function SkillAssessmentPage() {
         } catch (err: unknown) {
             if (!mountedRef.current) return;
 
-            const message = getApiErrorMessage(
-                err,
-                "Unable to submit your answer."
+            if (
+                axios.isAxiosError(err) &&
+                err.response?.status === 401
+            ) {
+                router.replace("/login");
+                return;
+            }
+
+            setError(
+                getApiErrorMessage(
+                    err,
+                    "Unable to submit your answer."
+                )
             );
-
-            setError(message);
-
 
             if (
                 axios.isAxiosError(err) &&

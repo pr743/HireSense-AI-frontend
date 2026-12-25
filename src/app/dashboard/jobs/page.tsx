@@ -107,7 +107,27 @@ function getApiError(error: unknown): string {
         );
     }
 
+    if (error instanceof Error) {
+        return error.message;
+    }
+
     return "Unable to connect to the server. Please check your connection.";
+}
+
+async function getCsrfToken(): Promise<string> {
+    const response = await api.get<{ csrfToken: string }>(
+        "/accounts/login/"
+    );
+
+    const csrfToken = response.data?.csrfToken;
+
+    if (!csrfToken) {
+        throw new Error(
+            "Unable to obtain CSRF token. Please refresh the page."
+        );
+    }
+
+    return csrfToken;
 }
 
 export default function JobsPage() {
@@ -213,12 +233,22 @@ export default function JobsPage() {
         }));
 
         try {
+            const csrfToken = await getCsrfToken();
+
             const response = await api.post<{
                 message: string;
                 match: JobMatch;
-            }>("/matching/generate/", {
-                job_id: jobId,
-            });
+            }>(
+                "/matching/generate/",
+                {
+                    job_id: jobId,
+                },
+                {
+                    headers: {
+                        "X-CSRFToken": csrfToken,
+                    },
+                }
+            );
 
             if (!response.data?.match) {
                 throw new Error(

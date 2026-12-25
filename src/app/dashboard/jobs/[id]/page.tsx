@@ -1,3 +1,4 @@
+
 /* eslint-disable react-hooks/set-state-in-effect */
 "use client";
 
@@ -138,7 +139,25 @@ function getApiError(error: unknown, fallback: string): string {
         }
     }
 
+    if (error instanceof Error && error.message) {
+        return error.message;
+    }
+
     return fallback;
+}
+
+async function getCsrfToken(): Promise<string> {
+    const response = await api.get<{ csrfToken: string }>(
+        "/accounts/login/"
+    );
+
+    if (!response.data?.csrfToken) {
+        throw new Error(
+            "Unable to obtain CSRF token. Please refresh the page."
+        );
+    }
+
+    return response.data.csrfToken;
 }
 
 function getLocalDateString(): string {
@@ -183,14 +202,17 @@ export default function JobDetailsPage() {
             setResumeError("");
             setApplicationError("");
 
-            const [jobResult, resumeResult, applicationResult] =
-                await Promise.allSettled([
-                    api.get<Job>(`/jobs/${id}/`),
-                    api.get<ApiListResponse<Resume>>("/resumes/"),
-                    api.get<ApiListResponse<Application>>(
-                        "/applications/my-applications/"
-                    ),
-                ]);
+            const [
+                jobResult,
+                resumeResult,
+                applicationResult,
+            ] = await Promise.allSettled([
+                api.get<Job>(`/jobs/${id}/`),
+                api.get<ApiListResponse<Resume>>("/resumes/"),
+                api.get<ApiListResponse<Application>>(
+                    "/applications/my-applications/"
+                ),
+            ]);
 
             if (cancelled) return;
 
@@ -337,9 +359,11 @@ export default function JobDetailsPage() {
             return;
         }
 
-        if (!resumes.some(
-            (resume) => String(resume.id) === selectedResume
-        )) {
+        if (
+            !resumes.some(
+                (resume) => String(resume.id) === selectedResume
+            )
+        ) {
             setError(
                 "The selected resume is no longer available. Please refresh the page."
             );
@@ -368,12 +392,19 @@ export default function JobDetailsPage() {
         setSubmitting(true);
 
         try {
+            const csrfToken = await getCsrfToken();
+
             const response = await api.post<Application>(
                 "/applications/",
                 {
                     job: Number(id),
                     resume: Number(selectedResume),
                     cover_letter: coverLetter.trim(),
+                },
+                {
+                    headers: {
+                        "X-CSRFToken": csrfToken,
+                    },
                 }
             );
 
