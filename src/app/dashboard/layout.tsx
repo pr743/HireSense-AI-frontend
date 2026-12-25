@@ -358,20 +358,24 @@ function DashboardContent({ children }: { children: ReactNode }) {
         });
     };
 
+
     const handleSignOut = async () => {
         if (signingOut) return;
 
         setSigningOut(true);
+        setAuthError("");
 
         try {
             const csrfResponse = await api.get<CsrfResponse>(
-                "/accounts/login/"
+                "/accounts/login/",
+                { timeout: 15000 }
             );
 
             await api.post(
                 "/accounts/logout/",
                 {},
                 {
+                    timeout: 15000,
                     headers: {
                         "X-CSRFToken": csrfResponse.data.csrfToken,
                     },
@@ -381,12 +385,14 @@ function DashboardContent({ children }: { children: ReactNode }) {
             router.replace("/login");
             router.refresh();
         } catch {
-            setSigningOut(false);
             setAuthError(
                 "Sign out failed. Please check your connection and try again."
             );
+        } finally {
+            setSigningOut(false);
         }
     };
+
 
     const displayName =
         user?.first_name || user?.username || "User";
