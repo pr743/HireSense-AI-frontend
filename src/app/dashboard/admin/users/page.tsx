@@ -228,6 +228,7 @@ export default function AdminUsersPage() {
         };
     }, []);
 
+
     const handleCreate = async (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
 
@@ -245,7 +246,27 @@ export default function AdminUsersPage() {
             setError("");
             setSuccess("");
 
-            await api.post("/accounts/admin/users/", form);
+
+            const csrfResponse = await api.get<{ csrfToken: string }>(
+                "/accounts/login/"
+            );
+
+            const csrfToken = csrfResponse.data?.csrfToken;
+
+            if (!csrfToken) {
+                throw new Error("Unable to obtain CSRF token.");
+            }
+
+
+            await api.post(
+                "/accounts/admin/users/",
+                form,
+                {
+                    headers: {
+                        "X-CSRFToken": csrfToken,
+                    },
+                }
+            );
 
             setSuccess("User created successfully.");
             setForm(initialForm);
@@ -258,6 +279,7 @@ export default function AdminUsersPage() {
             setCreating(false);
         }
     };
+
 
     const handleStatusChange = async (user: User) => {
         if (updatingId !== null) {
@@ -368,8 +390,8 @@ export default function AdminUsersPage() {
                         : undefined
                 }
                 className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${user.is_active
-                        ? "bg-red-50 text-red-700 hover:bg-red-100"
-                        : "bg-lime-100 text-lime-800 hover:bg-lime-200"
+                    ? "bg-red-50 text-red-700 hover:bg-red-100"
+                    : "bg-lime-100 text-lime-800 hover:bg-lime-200"
                     }`}
             >
                 {isUpdating ? (
@@ -889,12 +911,12 @@ export default function AdminUsersPage() {
 
                                             <td className="px-4 py-4">
                                                 <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold ${user.is_active
-                                                        ? "bg-lime-100 text-lime-800"
-                                                        : "bg-red-50 text-red-700"
+                                                    ? "bg-lime-100 text-lime-800"
+                                                    : "bg-red-50 text-red-700"
                                                     }`}>
                                                     <span className={`h-1.5 w-1.5 rounded-full ${user.is_active
-                                                            ? "bg-lime-600"
-                                                            : "bg-red-500"
+                                                        ? "bg-lime-600"
+                                                        : "bg-red-500"
                                                         }`} />
 
                                                     {user.is_active ? "Active" : "Inactive"}
@@ -947,12 +969,12 @@ export default function AdminUsersPage() {
                                     <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
                                         <div>
                                             <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${user.is_active
-                                                    ? "bg-lime-100 text-lime-800"
-                                                    : "bg-red-50 text-red-700"
+                                                ? "bg-lime-100 text-lime-800"
+                                                : "bg-red-50 text-red-700"
                                                 }`}>
                                                 <span className={`h-1.5 w-1.5 rounded-full ${user.is_active
-                                                        ? "bg-lime-600"
-                                                        : "bg-red-500"
+                                                    ? "bg-lime-600"
+                                                    : "bg-red-500"
                                                     }`} />
 
                                                 {user.is_active ? "Active" : "Inactive"}
